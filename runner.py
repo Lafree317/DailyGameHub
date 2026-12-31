@@ -1,4 +1,6 @@
 """按顺序执行。每次启动前检查冲突，只有本次启动的助手可以被停止。"""
+from dataclasses import dataclass
+from typing import Callable
 from datetime import datetime, timedelta, timezone
 import json
 import subprocess
@@ -6,11 +8,12 @@ import time
 import psutil
 import endfield
 from clients import OFFSETS, CONFIG
-from profiles import JOBS, GI, HSR, ZZZ, END, M, B, ACCOUNT, GROUP, LOG, validate, read
+from catalog import GAMES
+from profiles import JOBS, HSR, M, B, ACCOUNT, GROUP, LOG, Job, validate, read
 
 
 def command(job):
-    return [job.exe, *job.args]
+    return job.command()
 
 
 def march_ready():
@@ -26,7 +29,7 @@ def processes():
 
 def occupied():
     blocked = {p.name.lower() for j in JOBS for p in [j.game, j.exe, j.gui]}
-    blocked.update(["march7th assistant.exe", "onedragon-launcher.exe"])
+    blocked.update(name.lower() for spec in GAMES.values() for name in spec.extra_processes)
     return sorted(processes() & blocked)
 
 
@@ -76,15 +79,66 @@ def wait_free(cancel, seconds=25):
     return []
 
 
+@dataclass(frozen=True)
+class RunEvidence:
+    job: Job
+    started: float
+    before: object
+    saw_game: bool
+    code: int
+
+
+@dataclass(frozen=True)
+class RunHooks:
+    snapshot: Callable[[], object] | None = None
+    completion: Callable[[RunEvidence], str] | None = None
+    stop_args: tuple[str, ...] = ()
+    first_run_code: int | None = None
+
+
+DEFAULT_HOOKS = RunHooks()
+HOOKS = {
+    "GI": RunHooks(snapshot=bgi_logs, completion=lambda run: bgi_result(run.before)),
+    "HSR": RunHooks(stop_args=("--control", "current", "stop"), first_run_code=3),
+    "ZZZ": RunHooks(completion=lambda run: zzz_result(run.started)),
+    "END": RunHooks(completion=lambda run: endfield.result(run.job.exe.parent, run.started)),
+}
+
+
+def outcome(run):
+    hooks = HOOKS.get(run.job.key, DEFAULT_HOOKS)
+    if run.code == hooks.first_run_code:
+        return "待首次确认"
+    if run.code:
+        return f"退出码 {run.code}"
+    if hooks.completion:
+        return hooks.completion(run)
+    return "流程结束" if run.saw_game else "未检测到游戏"
+
+
+def request_stop(job, proc, hooks):
+    """Stop only the assistant we started. Leave game shutdown to the assistant."""
+    if hooks.stop_args:
+        try:
+            subprocess.run([job.exe, *hooks.stop_args], cwd=job.exe.parent,
+                           capture_output=True, timeout=8, creationflags=subprocess.CREATE_NO_WINDOW)
+            proc.wait(timeout=6)
+        except (OSError, subprocess.TimeoutExpired):
+            pass
+    if proc.poll() is None:
+        proc.terminate()
+
+
 def run_one(job, cancel, log, notify):
     validate(job)
     if active := occupied():
         raise RuntimeError("请先退出 " + "、".join(active))
     if cancel.is_set():
         return "已取消"
-    before = bgi_logs() if job == GI else None
+    hooks = HOOKS.get(job.key, DEFAULT_HOOKS)
+    before = hooks.snapshot() if hooks.snapshot else None
     started = time.time()
-    deadline = time.monotonic() + 60 * 60
+    deadline = time.monotonic() + GAMES[job.key].timeout_seconds
     saw_game = False
     log("启动 " + job.name + "  " + " ".join(job.args))
     notify(job, "正在启动")
@@ -96,33 +150,15 @@ def run_one(job, cancel, log, notify):
         while proc.poll() is None:
             if cancel.wait(1) or time.monotonic() >= deadline:
                 reason = "已停止" if cancel.is_set() else "超时停止"
-                if job == HSR:
-                    try:
-                        subprocess.run([HSR.exe, "--control", "current", "stop"], cwd=M,
-                                       capture_output=True, timeout=8, creationflags=subprocess.CREATE_NO_WINDOW)
-                        proc.wait(timeout=6)
-                    except (OSError, subprocess.TimeoutExpired):
-                        pass
-                if proc.poll() is None:
-                    proc.terminate()
                 cancel.set()
+                request_stop(job, proc, hooks)
                 return reason
             if not saw_game and job.game.name.lower() in processes():
                 saw_game = True
                 notify(job, "执行中")
         code = proc.returncode
     log(f"{job.name} 助手退出码 {code}，检测到游戏进程 {saw_game}")
-    if job == HSR and code == 3:
-        return "待首次确认"
-    if code:
-        return f"退出码 {code}"
-    if job == GI:
-        return bgi_result(before)
-    if job == ZZZ:
-        return zzz_result(started)
-    if job == END:
-        return endfield.result(job.exe.parent, started)
-    return "流程结束" if saw_game else "未检测到游戏"
+    return outcome(RunEvidence(job, started, before, saw_game, code))
 
 
 def run_queue(jobs, cancel, notify, message):
@@ -141,14 +177,17 @@ def run_queue(jobs, cancel, notify, message):
         try:
             result = run_one(job, cancel, log, notify)
         except Exception as ex:
-            log(job.name + "  " + str(ex))
+            log(job.name + "  " + type(ex).__name__ + "  " + str(ex))
             result = "启动或检查异常"
         results.append(result)
         notify(job, result)
         log(job.name + "  " + result)
         if cancel.is_set():
             break
-        if active := wait_free(cancel):
+        active = wait_free(cancel)
+        if cancel.is_set():
+            break
+        if active:
             log("队列暂停，仍有进程在运行  " + "、".join(active))
             return "请退出游戏或助手，再勾选剩余项目运行"
     if cancel.is_set():

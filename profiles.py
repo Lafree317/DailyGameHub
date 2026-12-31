@@ -6,9 +6,20 @@ import re
 from dataclasses import dataclass
 import yaml
 
+from catalog import GAMES
 from clients import CONFIG, ROOT, game, region
 LOG = ROOT / "logs"
-B, M, Z, A, E = (Path(CONFIG[k]["helper"]) for k in ("GI","HSR","ZZZ","AK","END"))
+
+
+def home(key):
+    return Path(CONFIG[key]["helper"])
+
+
+B = home("GI")
+M = home("HSR")
+Z = home("ZZZ")
+A = home("AK")
+E = home("END")
 ZZZ_REGION = CONFIG["ZZZ"]["region"]
 BGI = B / "User/config.json"
 FLOW = B / "User/OneDragon/TriDaily.json"
@@ -27,6 +38,7 @@ M_SAFE_OFF = ("use_reserved_trailblaze_power", "use_fuel", "prefer_fuel_tickets"
 
 @dataclass(frozen=True)
 class Job:
+    key: str
     name: str
     region: str
     game: Path
@@ -38,26 +50,32 @@ class Job:
     gui_args: tuple = ()
 
 
-GI = Job("原神", region("GI"), game("GI"),
-         B / "BetterGI.exe", ("startOneDragon", "TriDaily"), B / "BetterGI.exe",
-         "miHoYo/HYP/1_1/ico/hk4e_cn.ico", "BetterGI   ·   浓缩树脂、历练点、派遣与纪行")
-HSR = Job("崩坏：星穹铁道", region("HSR"), game("HSR"),
-          M / "m7a.exe", ("routine", "--non-interactive", "--after-finish", "Exit"),
-          M / "March7th Launcher.exe", "miHoYo/HYP/1_1/ico/hkrpg_cn.ico",
-          "三月七助手   ·   回忆之蕾、每日实训与委托")
-ZZZ = Job("绝区零", region("ZZZ"), game("ZZZ"),
-          Z / "OneDragon-RuntimeLauncher.exe", ("--onedragon", "--instance", "1", "--close-game"),
-          Z / "OneDragon-RuntimeLauncher.exe", "Cognosphere/HYP/1_0/ico/nap_global.ico",
-          "一条龙   ·   签到、营业、咖啡、调查专项与活跃奖励")
-AK = Job("明日方舟", region("AK"), game("AK"),
-         A / "MAA.exe", (), A / "MAA.exe", str(ROOT / "arknights.ico"),
-         "MAA   ·   执行当前配置，完成后退出", ("--skip-startup-auto-run",))
+    def command(self, *, settings=False):
+        if settings:
+            return [self.gui, *self.gui_args]
+        return [self.exe, *self.args]
+
+
+def make_job(key):
+    spec = GAMES[key]
+    folder = home(key)
+    icon = ROOT / spec.icon if Path(spec.icon).parent == Path(".") else spec.icon
+    return Job(
+        key=key, name=spec.name, region=region(key), game=game(key),
+        exe=folder / spec.assistant, args=spec.args,
+        gui=folder / (spec.settings_exe or spec.assistant), gui_args=spec.settings_args,
+        icon=str(icon), description=spec.description,
+    )
+
+
+BY_KEY = {key: make_job(key) for key in GAMES}
+JOBS = tuple(BY_KEY.values())
+GI = BY_KEY["GI"]
+HSR = BY_KEY["HSR"]
+ZZZ = BY_KEY["ZZZ"]
+AK = BY_KEY["AK"]
+END = BY_KEY["END"]
 END_CONFIG = E / "config/mxu-MaaEnd.json"
-END = Job("明日方舟：终末地", region("END"), game("END"),
-          E / "MaaEnd.exe", ("--autostart", "--instance", endfield.INSTANCE, "--quit-after-run"),
-          E / "MaaEnd.exe", str(ROOT / "endfield.ico"),
-          "MaaEnd   ·   干员经验五级、帝江号、好友与领奖")
-JOBS = (GI, HSR, ZZZ, AK, END)
 
 
 def read(path):
@@ -83,14 +101,9 @@ def initialize(job=None):
         return
     if not job.exe.is_file():
         raise FileNotFoundError(job.exe)
-    if job == END:
-        create(END_CONFIG, endfield.config())
-    elif job == GI:
-        init_gi()
-    elif job == ZZZ:
-        init_zzz()
-    elif job == HSR and not MARCH.exists():
-        init_hsr()
+    setup = INITIALIZERS.get(job.key)
+    if setup:
+        setup()
 
 
 def init_gi():
@@ -117,6 +130,8 @@ def init_zzz():
 
 
 def init_hsr():
+    if MARCH.exists():
+        return
     example = (M / "assets/config/config.example.yaml").read_text(encoding="utf-8-sig")
     values = {**dict.fromkeys(M_SAFE_OFF, False), "game_path": str(HSR.game),
               "launcher_path": CONFIG["HSR"]["launcher"],
@@ -135,55 +150,81 @@ def init_hsr():
 def validate(job):
     if not job.game.is_file():
         raise ValueError("游戏路径未设置或无效，请打开「区服与路径」 " + job.name)
-    for p in (job.exe, job.game, job.gui):
+    for p in {job.exe, job.gui}:
         if not p.is_file():
             raise ValueError("找不到 " + str(p))
-    if job == END:
-        for path in (endfield.LAUNCHER, E / "agent/go-service.exe", E / "agent/cpp-algo.exe",
-                     E / "interface.json", END_CONFIG):
-            if not path.is_file():
-                raise ValueError("终末地缺少 " + str(path))
-        endfield.validate_config(read(END_CONFIG))
-    elif job == AK:
-        cfg = read(A / "config/gui.new.json")
-        gui = cfg["Configurations"][cfg["Current"]]["Gui"]
-        start = gui["StartUpSettings"]
-        client = gui["RuntimeSettings"].get("ClientType")
-        if client and (client in ("Official","Bilibili")) != (CONFIG["AK"]["region"]=="cn"):
-            raise ValueError("MAA · 请核对客户端区服")
-        if (Path(start["PcClientPath"]) != job.game or not start["StartPcClient"]
-                or not start["RunDirectly"] or gui["ConnectSettings"]["Config"]!="PC"
-                or not {"ExitSelf","ExitPCClient"} <= set(gui["PostActions"].replace(" ","").split(","))):
-            raise ValueError("MAA · 请核对 PC 路径、自动启动及完成后退出游戏和助手")
-    elif job == GI:
-        flow = read(FLOW)
-        cfg = read(BGI)["genshinStartConfig"]
-        if Path(cfg["installPath"]) != job.game or not cfg.get("linkedStartEnabled", True):
-            raise ValueError("请检查 BetterGI 的启动路径与联动启动")
-        enabled = [flow["TaskDefinitions"][k] for k in flow["TaskOrder"] if flow["TaskEnabledList"][k]]
-        if (flow["CompletionAction"] != "关闭游戏和软件" or not enabled
-                or set(enabled) - set(TASKS) or flow["Name"] != "TriDaily"):
-            raise ValueError("请检查 BetterGI 的 TriDaily 任务和结束操作，已阻止运行")
-    elif job == HSR:
-        cfg = read(MARCH)
-        if Path(cfg["game_path"]) != job.game or cfg.get("cloud_game_enable"):
-            raise ValueError("请检查三月七本地游戏路径")
-        if any(cfg.get(k, False) for k in M_SAFE_OFF):
-            raise ValueError("请关闭三月七的体力补充、道具兑换及遗器清理")
-    elif job == ZZZ:
-        for rel in ("assets/game_data/compendium_data.yml", "config/auto_battle/全配队通用.sample.yml",
-                    "assets/models/onnx_ocr"):
-            if not (Z / rel).exists():
-                raise ValueError("绝区零缺少资源 " + rel)
-        cfg = read(ACCOUNT)
-        if Path(cfg["game_path"]) != job.game or cfg["game_region"] != ZZZ_REGION:
-            raise ValueError("请检查一条龙实例 01 的游戏路径和区服设置")
-        items = read(GROUP / "_group.yml")["app_list"]
-        enabled = [i["app_id"] for i in items if i["enabled"]]
-        if not enabled or set(enabled) - set(ZAPPS):
-            raise ValueError("一条龙任务范围已更改，请检查勾选项")
-        if read(GROUP / "charge_plan.yml").get("restore_charge", "不使用") != "不使用":
-            raise ValueError("请关闭一条龙的储蓄电量和以太电池补充")
+    VALIDATORS[job.key](job)
+
+
+def validate_end(job):
+    for path in (endfield.LAUNCHER, E / "agent/go-service.exe", E / "agent/cpp-algo.exe",
+                 E / "interface.json", END_CONFIG):
+        if not path.is_file():
+            raise ValueError("终末地缺少 " + str(path))
+    endfield.validate_config(read(END_CONFIG))
+
+
+def validate_ak(job):
+    cfg = read(A / "config/gui.new.json")
+    gui = cfg["Configurations"][cfg["Current"]]["Gui"]
+    start = gui["StartUpSettings"]
+    client = gui["RuntimeSettings"].get("ClientType")
+    if client and (client in ("Official","Bilibili")) != (CONFIG["AK"]["region"]=="cn"):
+        raise ValueError("MAA · 请核对客户端区服")
+    if (Path(start["PcClientPath"]) != job.game or not start["StartPcClient"]
+            or not start["RunDirectly"] or gui["ConnectSettings"]["Config"]!="PC"
+            or not {"ExitSelf","ExitPCClient"} <= set(gui["PostActions"].replace(" ","").split(","))):
+        raise ValueError("MAA · 请核对 PC 路径、自动启动及完成后退出游戏和助手")
+
+
+def validate_gi(job):
+    flow = read(FLOW)
+    cfg = read(BGI)["genshinStartConfig"]
+    if Path(cfg["installPath"]) != job.game or not cfg.get("linkedStartEnabled", True):
+        raise ValueError("请检查 BetterGI 的启动路径与联动启动")
+    enabled = [flow["TaskDefinitions"][k] for k in flow["TaskOrder"] if flow["TaskEnabledList"][k]]
+    if (flow["CompletionAction"] != "关闭游戏和软件" or not enabled
+            or set(enabled) - set(TASKS) or flow["Name"] != "TriDaily"):
+        raise ValueError("请检查 BetterGI 的 TriDaily 任务和结束操作，已阻止运行")
+
+
+def validate_hsr(job):
+    cfg = read(MARCH)
+    if Path(cfg["game_path"]) != job.game or cfg.get("cloud_game_enable"):
+        raise ValueError("请检查三月七本地游戏路径")
+    if any(cfg.get(k, False) for k in M_SAFE_OFF):
+        raise ValueError("请关闭三月七的体力补充、道具兑换及遗器清理")
+
+
+def validate_zzz(job):
+    for rel in ("assets/game_data/compendium_data.yml", "config/auto_battle/全配队通用.sample.yml",
+                "assets/models/onnx_ocr"):
+        if not (Z / rel).exists():
+            raise ValueError("绝区零缺少资源 " + rel)
+    cfg = read(ACCOUNT)
+    if Path(cfg["game_path"]) != job.game or cfg["game_region"] != ZZZ_REGION:
+        raise ValueError("请检查一条龙实例 01 的游戏路径和区服设置")
+    items = read(GROUP / "_group.yml")["app_list"]
+    enabled = [i["app_id"] for i in items if i["enabled"]]
+    if not enabled or set(enabled) - set(ZAPPS):
+        raise ValueError("一条龙任务范围已更改，请检查勾选项")
+    if read(GROUP / "charge_plan.yml").get("restore_charge", "不使用") != "不使用":
+        raise ValueError("请关闭一条龙的储蓄电量和以太电池补充")
+
+
+INITIALIZERS = {
+    "GI": init_gi,
+    "HSR": init_hsr,
+    "ZZZ": init_zzz,
+    "END": lambda: create(END_CONFIG, endfield.config()),
+}
+VALIDATORS = {
+    "GI": validate_gi,
+    "HSR": validate_hsr,
+    "ZZZ": validate_zzz,
+    "AK": validate_ak,
+    "END": validate_end,
+}
 
 
 if __name__ == "__main__":

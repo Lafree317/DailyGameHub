@@ -2,6 +2,8 @@
 import hashlib
 import json
 import os
+import re
+from urllib.parse import urlsplit
 from pathlib import Path
 import shutil
 import subprocess
@@ -11,15 +13,28 @@ import profiles as p
 
 SYSTEM = Path(os.environ["SystemRoot"]) / "System32"
 CACHE = p.ROOT / "downloads"
-PACKAGES = {getattr(p, key): item for key, item in
-            json.loads(Path(__file__).with_name("packages.json").read_text(encoding="utf8")).items()}
-REQUIRED = {
-    p.GI: ("Assets", "DirectML.dll"),
-    p.HSR: ("March7th Assistant.exe", "assets/config/config.example.yaml"),
-    p.ZZZ: (".runtime", "src"),
-    p.AK: ("MaaCore.dll", "resource/config.json"),
-    p.END: ("agent/go-service.exe", "agent/cpp-algo.exe", "interface.json"),
-}
+
+
+def validate_package(item):
+    url = urlsplit(item["url"])
+    if (url.scheme != "https" or url.netloc != "github.com" or url.query or url.fragment
+            or not re.fullmatch(r"/[\w.-]+/[\w.-]+/releases/download/[\w.+-]+/[\w.+-]+\.(zip|7z)", url.path)
+            or not re.fullmatch(r"[a-f0-9]{64}", item["sha256"])
+            or type(item["size"]) is not int or item["size"] <= 0):
+        raise ValueError("Invalid release entry in packages.json")
+
+
+def packages():
+    entries = json.loads(Path(__file__).with_name("packages.json").read_text(encoding="utf8"))
+    if entries.keys() != p.BY_KEY.keys():
+        raise ValueError("packages.json and catalog.py must contain the same game keys")
+    for item in entries.values():
+        validate_package(item)
+    return {p.BY_KEY[key]: item for key, item in entries.items()}
+
+
+PACKAGES = packages()
+REQUIRED = {job: p.GAMES[job.key].required for job in p.JOBS}
 
 
 class Cancelled(Exception):

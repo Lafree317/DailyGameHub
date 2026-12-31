@@ -17,8 +17,8 @@ import time
 import tkinter as tk
 from tkinter import messagebox
 from PIL import Image, ImageTk, ImageDraw
-from profiles import JOBS, HSR, END, LOG, ROOT, read, validate, initialize
-import json
+from profiles import JOBS, HSR, LOG, ROOT, read, validate, initialize
+from storage import save_json
 from runner import march_ready, occupied, run_queue
 
 BG, INK, SUB = "#EFF3F8", "#16253C", "#536785"
@@ -46,8 +46,8 @@ def load_order():
     by_name = {j.name: j for j in JOBS}
     try:
         names = read(ORDER)
-        if isinstance(names, list) and len(names) == len(JOBS) and set(names) == set(by_name):
-            return [by_name[name] for name in names]
+        if isinstance(names, list) and len(names) == len(set(names)) and set(names) <= by_name.keys():
+            return [by_name[name] for name in names] + [j for j in JOBS if j.name not in names]
     except (OSError, ValueError, TypeError):
         pass
     return list(JOBS)
@@ -277,9 +277,13 @@ class Panel:
         self.controls.append(toggle)
         self.toggles[job] = toggle
         icon = Path(os.environ["APPDATA"]) / job.icon
-        if icon.exists():
+        try:
             with Image.open(icon) as image:
                 photo = ImageTk.PhotoImage(image.resize((48, 48), Image.Resampling.LANCZOS))
+        except (OSError, ValueError, tk.TclError):
+            # Launcher updates can replace or remove icons while the panel is loading.
+            photo = None
+        if photo is not None:
             self.icons.append(photo)
             tk.Label(row, image=photo, bg=WHITE).pack(side="left", padx=(0, 14))
         body = tk.Frame(row, bg=WHITE)
@@ -330,9 +334,7 @@ class Panel:
             self.rows[item].grid_configure(row=i)
         self.changed()
         try:
-            tmp = ORDER.with_suffix(".tmp")
-            tmp.write_text(json.dumps([j.name for j in self.order], ensure_ascii=False), encoding="utf8")
-            tmp.replace(ORDER)
+            save_json(ORDER, [j.name for j in self.order])
         except OSError:
             self.status.config(text="顺序未保存，仅本次生效")
 
@@ -401,17 +403,16 @@ class Panel:
             messagebox.showinfo(tr("提示"), tr("请先退出已打开的游戏和助手，包括托盘里的助手。"))
             return
         if installer.missing(job):
-            key = clients.KEYS[JOBS.index(job)]
-            if not clients.CONFIG[key]["game"] or (key=="END" and not clients.CONFIG[key]["launcher"]):
+            if not clients.paths_selected(job.key):
                 self.status.config(text="请先在「区服与路径」中选择游戏和启动器")
                 self.clients.invoke()
                 return
             self.install_helper(job)
             return
         try:
-            if job.game.is_file() and (job != END or clients.CONFIG["END"]["launcher"]):
+            if job.game.is_file() and clients.paths_selected(job.key):
                 initialize(job)
-            subprocess.Popen([job.gui, *job.gui_args], cwd=job.gui.parent, creationflags=subprocess.CREATE_NO_WINDOW)
+            subprocess.Popen(job.command(settings=True), cwd=job.gui.parent, creationflags=subprocess.CREATE_NO_WINDOW)
             self.status.config(text="设置好后请完全退出助手，再点击开始")
         except (OSError,ValueError) as e:
             messagebox.showerror(tr("无法打开助手"), str(e))

@@ -61,7 +61,7 @@ class ClientTests(unittest.TestCase):
             panel.clients.invoke()
             items=list(widgets(panel.dialog))
             games,regions=[c for c in items if isinstance(c,ttk.Combobox)]
-            games.current(2)
+            games.current(clients.KEYS.index("ZZZ"))
             games.event_generate("<<ComboboxSelected>>")
             w.update_idletasks()
             self.assertEqual(len(regions["values"]),5)

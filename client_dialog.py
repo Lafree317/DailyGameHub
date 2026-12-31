@@ -32,7 +32,7 @@ def show(panel, label, button):
     fields = {}
     titles = {}
     buttons = {}
-    key = clients.KEYS[0]
+    key = JOBS[0].key
 
     def browse(field):
         if field == "helper":
@@ -66,7 +66,7 @@ def show(panel, label, button):
         nonlocal key
         if event:
             capture()
-        key = clients.KEYS[games.current()]
+        key = JOBS[games.current()].key
         codes = clients.choices(key)
         regions.config(values=[clients.REGIONS[c][int(en)] for c in codes])
         regions.current(codes.index(data[key]["region"]))
@@ -74,7 +74,7 @@ def show(panel, label, button):
         for field,var in fields.items():
             var.set(data[key][field])
         for item in form.grid_slaves(row=6):
-            item.config(state="normal" if key in ("HSR","END") else "disabled")
+            item.config(state="normal" if clients.GAMES[key].launcher != "none" else "disabled")
 
     games.bind("<<ComboboxSelected>>",select)
     regions.bind("<<ComboboxSelected>>",caption)

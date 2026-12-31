@@ -3,11 +3,12 @@ import json
 import os
 from pathlib import Path
 
+from catalog import GAMES
+from storage import save_json
+
 ROOT = Path(os.environ["LOCALAPPDATA"]) / "TriDaily"
 FILE = ROOT / "clients.json"
-KEYS = ("GI", "HSR", "ZZZ", "AK", "END")
-FOLDERS = ("BGI/BetterGI", "March/March7thAssistant_full", "ZZZ", "MAA", "MaaEnd")
-BINARIES = ("YuanShen.exe", "StarRail.exe", "ZenlessZoneZero.exe", "Arknights.exe", "Endfield.exe")
+KEYS = tuple(GAMES)
 REGIONS = {"cn": ("国服", "CN"), "global": ("国际服", "Global"),
            "asia": ("国际服 · 亚洲", "Global · Asia"), "us": ("国际服 · 美洲", "Global · Americas"),
            "eu": ("国际服 · 欧洲", "Global · Europe"), "twhkmo": ("国际服 · 港澳台", "Global · TW/HK/MO")}
@@ -15,18 +16,26 @@ OFFSETS = {"cn":8, "asia":8, "us":-5, "eu":1, "twhkmo":8}
 
 
 def choices(key):
-    return tuple(OFFSETS) if key == "ZZZ" else ("cn", "global")
+    return GAMES[key].regions
 
 
 def default_exe(key, region):
-    if key == "GI" and region == "global":
-        return "GenshinImpact.exe"
-    return BINARIES[KEYS.index(key)]
+    spec = GAMES[key]
+    if region == "global" and spec.global_binary:
+        return spec.global_binary
+    return spec.binary
 
 
 def defaults():
-    return {key:dict(region="cn", game="", launcher="", helper=str(ROOT/folder))
-            for key,folder in zip(KEYS,FOLDERS)}
+    return {
+        key: dict(region=spec.regions[0], game="", launcher="", helper=str(ROOT / spec.folder))
+        for key, spec in GAMES.items()
+    }
+
+
+def paths_selected(key):
+    row = CONFIG[key]
+    return bool(row["game"] and (GAMES[key].launcher != "required" or row["launcher"]))
 
 
 def validate(data):
@@ -47,8 +56,8 @@ def validate(data):
                 raise ValueError(key + " · Select an .exe file")
             if field == "helper" and (path.suffix.lower()==".exe" or path.is_file()):
                 raise ValueError(key + " · Select the assistant folder")
-        if item["game"] and key == "GI" and Path(item["game"]).name.lower() != default_exe(key,item["region"]).lower():
-            raise ValueError("GI · " + default_exe(key,item["region"]))
+        if item["game"] and GAMES[key].global_binary and Path(item["game"]).name.lower() != default_exe(key,item["region"]).lower():
+            raise ValueError(key + " · " + default_exe(key,item["region"]))
     folders = [Path(data[k]["helper"]).resolve() for k in KEYS]
     if len(set(folders)) != len(KEYS):
         raise ValueError("Use a separate folder for each assistant")
@@ -58,16 +67,17 @@ def load():
     if not FILE.exists():
         return defaults()
     cfg = json.loads(FILE.read_text(encoding="utf-8-sig"))
+    # Older installations lack newly added games. Keep every existing choice intact.
+    if not isinstance(cfg, dict):
+        raise ValueError("Invalid clients.json")
+    cfg = {**defaults(), **cfg}
     validate(cfg)
     return cfg
 
 
 def save(cfg):
     validate(cfg)
-    FILE.parent.mkdir(parents=True,exist_ok=True)
-    tmp = FILE.with_suffix(".tmp")
-    tmp.write_text(json.dumps(cfg,ensure_ascii=False,indent=2),encoding="utf8")
-    tmp.replace(FILE)
+    save_json(FILE, cfg)
 
 
 CONFIG = load()

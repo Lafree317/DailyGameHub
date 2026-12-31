@@ -1,6 +1,6 @@
 """当前用户的 Windows 交互式登录和每日任务。"""
 from datetime import datetime, timedelta
-import json
+from storage import staged_json
 from pathlib import Path
 import re
 import subprocess
@@ -128,15 +128,12 @@ def sync(cfg, undo):
 
 def save(cfg):
     validate(cfg)
-    FILE.parent.mkdir(parents=True,exist_ok=True)
-    tmp = FILE.with_suffix(".tmp")
     undo = []
     try:
-        tmp.write_text(json.dumps(cfg,ensure_ascii=False,indent=2),encoding="utf8")
-        prev = load()
-        if any(state[k] for state in (prev,cfg) for k in ("startup","daily")):
-            sync(cfg,undo)
-        tmp.replace(FILE)
+        with staged_json(FILE, cfg):
+            prev = load()
+            if any(state[k] for state in (prev,cfg) for k in ("startup","daily")):
+                sync(cfg,undo)
     except Exception:
         for folder,name,xml,sid in reversed(undo):
             if xml:
@@ -144,5 +141,3 @@ def save(cfg):
             else:
                 folder.DeleteTask(name,0)
         raise
-    finally:
-        tmp.unlink(missing_ok=True)

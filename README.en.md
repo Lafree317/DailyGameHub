@@ -52,4 +52,11 @@ For download failures, check GitHub connectivity, free space and archive support
 
 Run `python -m unittest` from a Windows desktop for offline tests. When reporting issues, include OS, assistant version, region, reproduction steps and redacted errors.
 
+## Adding another game
+
+1. Register a stable key and a GameSpec in catalog.py. Specify regions, separate run and settings commands, required files and both display languages. Preserve existing Chinese names used in saved order and schedules or migrate them explicitly.
+2. Pin the upstream archive, size and SHA-256 in packages.json. Register a read-only validator in profiles.py. Add an initializer only for missing defaults. Preserve existing assistant profiles.
+3. Register RunHooks in runner.py for run-specific evidence, special exit codes or a graceful stop command. Keep cancellation, process checks and timeouts in the common queue.
+4. Run `python -m unittest` on Windows. Add tests for command arguments, upgrades, cancellation and completion. Record the client and assistant versions actually tested.
+
 The panel source is released under the [MIT License](LICENSE). Games, icons, assistants and assets remain subject to their respective licenses. This independent project is unaffiliated with the game publishers or assistant developers.

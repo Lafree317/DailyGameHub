@@ -49,9 +49,7 @@ class QueueTest(unittest.TestCase):
         self.patch("runner.bgi_result", lambda _: "未见结束记录")
         self.patch("runner.zzz_result", lambda _: "未见新记录")
         self.assertIn("核对", self.queue())
-        self.assertEqual(commands[:3], [[j.exe, *j.args] for j in p.JOBS[:3]])
-        self.assertEqual(commands[3], [p.AK.gui])
-        self.assertEqual(commands[4], [p.END.exe, "--autostart", "--instance", "EndfieldDaily", "--quit-after-run"])
+        self.assertEqual(commands, [job.command() for job in p.JOBS])
         self.assertNotIn("流程结束", [item[1] for item in self.events])
 
     def test_existing_game_blocks(self):
@@ -133,7 +131,7 @@ class QueueTest(unittest.TestCase):
         panel = self.make_panel()
         panel.toggles[p.GI].invoke()
         panel.toggles[p.HSR].invoke()
-        self.check_run(panel, [p.ZZZ, p.AK, p.END])
+        self.check_run(panel, [j for j in p.JOBS if j not in (p.GI, p.HSR)])
 
     def test_single_toggle(self):
         panel = self.make_panel()
@@ -160,8 +158,9 @@ class QueueTest(unittest.TestCase):
         panel.drag(panel.rows[p.GI].winfo_rooty()+1)
         panel.end_drag()
         panel.toggles[p.HSR].invoke()
-        self.assertEqual(daily.load_order(), [p.END, p.GI, p.HSR, p.ZZZ, p.AK])
-        self.check_run(panel, [p.END, p.GI, p.ZZZ, p.AK])
+        expected = [p.END] + [j for j in p.JOBS if j != p.END]
+        self.assertEqual(daily.load_order(), expected)
+        self.check_run(panel, [j for j in expected if j != p.HSR])
 
     def test_all_toggle(self):
         panel = self.make_panel()
@@ -209,7 +208,7 @@ class QueueTest(unittest.TestCase):
         self.assertIsNone(panel.timer)
         panel.selected[p.ZZZ].set(False)
         panel.changed()
-        self.assertEqual(panel.jobs(), [p.GI, p.HSR, p.AK, p.END])
+        self.assertEqual(panel.jobs(), [j for j in p.JOBS if j != p.ZZZ])
 
 
 if __name__ == "__main__":

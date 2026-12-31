@@ -2,6 +2,7 @@
 import tkinter as tk
 from profiles import JOBS
 from clients import REGIONS
+from catalog import GAMES
 
 language = "zh"
 EN = dict(line.split("|",1) for line in """五游日常|Daily Games
@@ -118,22 +119,16 @@ EN = dict(line.split("|",1) for line in """五游日常|Daily Games
 日常执行中|Running
 正在停止|Stopping""".splitlines())
 
-for job,name,region,description in zip(JOBS,
-    ("Genshin Impact","Honkai: Star Rail","Zenless Zone Zero","Arknights","Arknights: Endfield"),
-    ("CN","CN","Global · Asia","CN · PC","CN · PC"),
-    ("BetterGI   ·   Resin, commissions, expeditions and BP",
-     "March 7th   ·   Bud of Memories, training and assignments",
-     "OneDragon   ·   Check-in, shop, coffee and combat",
-     "MAA   ·   Current profile and automatic exit",
-     "MaaEnd   ·   Operator EXP V, Dijiang, friends and rewards")):
-    EN.update({job.name:name,job.description:description})
+for spec in GAMES.values():
+    EN[spec.name] = spec.english
+    EN[spec.description] = spec.description_en
 
 EN.update(dict(REGIONS.values()))
 PARTS = {"游戏路径未设置或无效，请打开「区服与路径」 ":"Set a valid game path in Clients for ",
          "请核对启动器路径及区服":"Check launcher path and region",
          "请核对客户端区服":"Check client region",
          "请核对 PC 路径、自动启动及完成后退出游戏和助手":"Check PC path, auto-start and exit actions",
-         "区服与路径":"Clients","每日 ":"Daily ", "明日方舟：终末地":"Arknights: Endfield", **{j.name:EN[j.name] for j in JOBS},
+         "区服与路径":"Clients","每日 ":"Daily ", **{j.name: EN[j.name] for j in sorted(JOBS, key=lambda j: -len(j.name))},
          "正在安装 ":"Installing ", " 助手":" assistant", "无法安装 ":"Cannot install ",
          "下载中  ":"Downloading  ", "缺少助手或必要文件：":"Missing files for ",
          "已选择 ":"Selected ", " 款游戏":" games", " 秒后自动运行全部日常":"s until auto-start",
