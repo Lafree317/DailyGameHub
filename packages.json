@@ -1,0 +1,27 @@
+{
+  "GI": {
+    "url": "https://github.com/babalae/better-genshin-impact/releases/download/0.69.0/BetterGI_v0.69.0.7z",
+    "size": 468452897,
+    "sha256": "097154fd65d577148446809f4fa7427580c9c81a5c856c4aa9988dcacd1c946a"
+  },
+  "HSR": {
+    "url": "https://github.com/moesnow/March7thAssistant/releases/download/v2026.12.26/March7thAssistant_full.zip",
+    "size": 749062868,
+    "sha256": "0053d12739cf752d6e7ac9e37d50dc305faa533c84961c293894b59484628b93"
+  },
+  "ZZZ": {
+    "url": "https://github.com/OneDragon-Anything/ZenlessZoneZero-OneDragon/releases/download/v2.6.2/ZenlessZoneZero-OneDragon-v2.6.2-WithRuntime-Full.zip",
+    "size": 368535782,
+    "sha256": "6ae41b9bc1f8ff49e94ae6930d7c7be4b648339b2b62f70e8482ebbe7145383b"
+  },
+  "AK": {
+    "url": "https://github.com/MaaAssistantArknights/MaaAssistantArknights/releases/download/v6.23.5/MAA-v6.23.5-win-x64.zip",
+    "size": 295780486,
+    "sha256": "2e23909b91a0aba7a1105727d06cd13cc208b0db74655a80834f0aa818df725b"
+  },
+  "END": {
+    "url": "https://github.com/MaaEnd/MaaEnd/releases/download/v3.7.1/MaaEnd-win-x86_64-v3.7.1.zip",
+    "size": 337827393,
+    "sha256": "0f5c92c502725288c0965d50b4ce96f19ad5e09863bf38c3494b1e417e2d8b60"
+  }
+}
